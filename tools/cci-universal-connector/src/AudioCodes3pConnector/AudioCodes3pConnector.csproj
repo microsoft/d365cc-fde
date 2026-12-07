@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AudioCodes3pConnector</RootNamespace>
+    <AssemblyName>AudioCodes3pConnector</AssemblyName>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Hosting infrastructure -->
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.12" />
+    <!-- SIP/SDP stack -->
+    <PackageReference Include="SIPSorcery" Version="10.0.17" />
+    <!-- Entra/AAD authentication for Universal Connector -->
+    <PackageReference Include="Microsoft.Identity.Client" Version="4.92.0" />
+    <!-- Override legacy transitive framework packages with patched versions. -->
+    <PackageReference Include="System.Net.Http" Version="4.3.4" />
+    <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="appsettings.Development.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

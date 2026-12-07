@@ -159,6 +159,32 @@ Stop hunting through conversation lists. Search any voice interaction by agent, 
 
 </td>
 </tr>
+<tr>
+<td width="120" align="center">
+<br />
+<img src="./assets/d365cc-logo.png" width="60" alt="CCI Universal Connector" />
+<br /><br />
+</td>
+<td>
+
+### [CCI Universal Connector](./tools/cci-universal-connector/)
+
+**Connect an existing SBC to the Microsoft CCI Universal Connector**
+
+Deploy a vendor-neutral C# SIP/RTP media adapter behind AudioCodes or another
+customer SBC. The adapter bridges G.711 media, DTMF, barge-in and transfer events
+to the Universal Connector Activity Protocol over authenticated WebSocket.
+
+[![Runtime](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet&logoColor=white)](#)
+[![Deployment](https://img.shields.io/badge/Deployment-Docker-2496ED?logo=docker&logoColor=white)](#)
+[![Telephony](https://img.shields.io/badge/Telephony-SIP%2FRTP-0078D4)](#)
+
+**Features:** SIP/RTP adapter · PCMU/PCMA · Entra authentication · DTMF · Barge-in · SIP REFER · Azure deployment guide
+
+[**Deploy Now →**](./tools/cci-universal-connector/#deploy-to-azure)
+
+</td>
+</tr>
 </table>
 
 <details>

@@ -1,0 +1,55 @@
+# ── Shared configuration (YAML anchors) ───────────────────────────────────────
+x-common-service: &common-service
+  image: audiocodes-3p-connector:1.1.0
+  network_mode: "host"
+  volumes:
+    - ./certs/connector.pfx:/certs/connector.pfx:ro
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "dotnet", "--info"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 15s
+
+x-common-env: &common-env
+  ASPNETCORE_ENVIRONMENT: "Production"
+  Connector__SipTransport: "tcp"
+  Connector__SipListenAddress: "YOUR-LOCAL-IP"
+  Connector__RtpAdvertisedAddress: "YOUR-LOCAL-IP"
+  Connector__RtpFirstPacketTimeoutMs: "10000"
+  Connector__RtpInactivityTimeoutMs: "30000"
+  Connector__CallerStreamIndex: "0"
+  Connector__AudioFormat: "pcmu"
+  Connector__UniversalServiceBaseUrl: "wss://YOUR-UNIVERSAL-CONNECTOR-HOST"
+  Connector__UniversalServicePath: "/connector/universal/api/v1/ws"
+  Connector__Auth__Enabled: "true"
+  Connector__Auth__TenantId: "YOUR-ENTRA-TENANT-ID"
+  Connector__Auth__ClientId: "YOUR-ENTRA-CLIENT-ID"
+  Connector__Auth__ClientSecret: ""
+  Connector__Auth__CertificatePath: "/certs/connector.pfx"
+  Connector__Auth__Scope: "api://YOUR-ENTRA-CLIENT-ID/.default"
+  Connector__OrganizationId: "YOUR-DYNAMICS-ORG-ID"
+  Connector__ChannelId: "YOUR-VOICE-CHANNEL-ID"
+  Logging__LogLevel__Default: "Debug"
+  Logging__LogLevel__Microsoft: "Warning"
+
+services:
+
+  # AI agent answers inbound SIP calls, streams TTS audio to the caller, and terminates
+  # the call via SIP BYE / REFER when the Universal Connector signals call.end / transfer.
+  audiocodes-3p-connector:
+    <<: *common-service
+    build:
+      context: ./src/AudioCodes3pConnector
+      dockerfile: Dockerfile
+    container_name: audiocodes-3p-connector
+
+    environment:
+      <<: *common-env
+      Connector__SipPort: "5060"
+      Connector__RtpPortRangeStart: "20000"
+      Connector__RtpPortRangeEnd: "30000"
+      Connector__TransferTarget: "sip:YOUR-FALLBACK-TRANSFER-TARGET"
+      # Encoding for User-to-User header on REFER: "hex" (default) | "base64" | "ascii"
+      Connector__UuiEncoding: "hex"

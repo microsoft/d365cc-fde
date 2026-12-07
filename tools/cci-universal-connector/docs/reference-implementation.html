@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AudioCodes 3P Connector — Reference Implementation</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      color: #333;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+      line-height: 1.6;
+    }
+    h1 { color: #0078d4; border-bottom: 3px solid #0078d4; padding-bottom: 10px; }
+    h2 { color: #106ebe; margin-top: 40px; padding-top: 20px; border-top: 2px solid #e0e0e0; }
+    h3 { color: #333; margin-top: 24px; }
+    a  { color: #0078d4; }
+    code {
+      background: #f4f4f4; padding: 2px 6px;
+      border-radius: 3px; font-size: 13px;
+      font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+    }
+    pre {
+      background: #f4f4f4; padding: 16px; border-radius: 6px;
+      overflow-x: auto; font-size: 13px;
+      font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+    }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; background: white; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    th { background: #0078d4; color: white; font-weight: bold; padding: 12px; text-align: left; border: 1px solid #ddd; }
+    td { padding: 12px; text-align: left; border: 1px solid #ddd; }
+    tr:nth-child(even) { background: #f9f9f9; }
+    .diagram-container {
+      background: white; padding: 30px; margin: 20px 0;
+      border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); overflow-x: auto;
+    }
+    .mermaid { display: flex; justify-content: center; align-items: center; min-height: 200px; }
+    .caption { font-size: 13px; color: #666; text-align: center; margin-top: 12px; font-style: italic; }
+    .callout {
+      padding: 16px 20px; margin: 16px 0; border-radius: 6px;
+      border-left: 4px solid #0078d4; background: #e8f4fd;
+    }
+    .callout.tip   { border-left-color: #107c10; background: #dff6dd; }
+    .callout.warning { border-left-color: #f4b400; background: #fff4ce; }
+    .badge {
+      background: #0078d4; color: white; border-radius: 4px;
+      padding: 3px 10px; font-size: 12px; font-weight: 600; display: inline-block;
+    }
+    .badge.gray  { background: #605e5c; }
+    .badge.green { background: #107c10; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .toc {
+      background: white; padding: 20px; border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 30px;
+    }
+    .toc h2 { margin-top: 0; border-top: none; padding-top: 0; }
+    .toc ul { list-style: none; padding-left: 0; columns: 2; }
+    .toc li { padding: 4px 0; }
+    .toc a  { text-decoration: none; }
+    .toc a:hover { text-decoration: underline; }
+    hr { margin-top: 48px; border: none; border-top: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+
+<h1>AudioCodes 3P Connector — Reference Implementation</h1>
+
+<div class="badge-row">
+  <span class="badge">.NET 9</span>
+  <span class="badge green">CCAI Universal Connector</span>
+  <span class="badge">Activity Protocol v1</span>
+  <span class="badge gray">SIP / RTP</span>
+</div>
+
+<div class="toc">
+  <h2>Contents</h2>
+  <ul>
+    <li><a href="#overview">1. Overview</a></li>
+    <li><a href="#architecture">2. Architecture</a></li>
+    <li><a href="#configuration">3. Configuration</a></li>
+    <li><a href="#sip">4. SIP Protocol</a></li>
+    <li><a href="#rtp">5. RTP &amp; Audio</a></li>
+    <li><a href="#protocol">6. CCAI WebSocket Protocol</a></li>
+    <li><a href="#auth">7. Authentication</a></li>
+    <li><a href="#callflow-active">10. Call Flow</a></li>
+    <li><a href="#reinvite">11. Re-INVITE (Hold / Resume)</a></li>
+    <li><a href="#logging">12. Logging &amp; MDC</a></li>
+    <li><a href="#deployment">13. Docker Deployment</a></li>
+    <li><a href="#files">14. File Reference</a></li>
+  </ul>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="overview">1. Overview</h2>
+
+<div class="callout tip">
+  This document describes the AudioCodes 3P Connector as a <strong>reference implementation</strong>
+  of a third-party SIP/RTP connector for the CCAI Universal Connector service. It is intended for
+  partners building their own integration, showing concretely how to bridge SIP/RTP telephony
+  infrastructure with the CCAI Activity Protocol over WebSocket.
+</div>
+
+<p>The <strong>AudioCodes 3P Connector</strong> is a .NET 9 worker service that bridges an
+AudioCodes Session Border Controller (SBC) with Microsoft's
+<strong>CCAI Universal Connector service</strong>. It translates between two protocols:</p>
+
+<ul>
+  <li><strong>SIP + RTP</strong> (SBC-facing) — handles call setup, teardown, media streams</li>
+  <li><strong>Activity Protocol over WebSocket</strong> (CCAI-facing) — forwards audio and receives AI agent responses</li>
+</ul>
+
+
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="architecture">2. Architecture</h2>
+
+<div class="diagram-container">
+  <div class="mermaid">
+graph LR
+    SBC["AudioCodes SBC"]
+
+    subgraph Connector["AudioCodes 3P Connector (.NET 9)"]
+        SS["SipServer\n(TCP/UDP listener)"]
+        CS["ConnectorService\n(IHostedService)"]
+        CSM["CallSessionManager\n(session factory)"]
+        RPA["RtpPortAllocator\n(thread-safe pool)"]
+        CSN["CallSession\n(per-call)"]
+        RR["RtpReceiver(s)\n(UDP)"]
+        RS["RtpSender\n(UDP)"]
+        SDP["SdpHelper\n(parse &amp; build SDP)"]
+        GC["UniversalServiceClient\n(WebSocket)"]
+    end
+
+    CCAI["CCAI Universal Connector\n(WebSocket)"]
+
+    SBC -- "① SIP INVITE / BYE / REFER" --> SS
+    SS -- "② dispatch callbacks" --> CS
+    CS -- "③ create / manage" --> CSM
+    CSM -- "④ allocate ports" --> RPA
+    CSM -- "⑤ create session" --> CSN
+    CS -- "build SDP" --> SDP
+    CSN -- "owns" --> RR
+    CSN -- "owns" --> RS
+    SBC -- "⑥ RTP (caller audio)" --> RR
+    GC -- "owns" --> CSN
+    GC -- "⑦ WSS (audio + events)" --> CCAI
+    RS -. "⑧ AI agent TTS" .-> SBC
+
+    style SBC  fill:#e6f3ff,stroke:#0078d4,stroke-width:2px
+    style CCAI fill:#d4f1d4,stroke:#107c10,stroke-width:2px
+    style Connector fill:#fff8f0,stroke:#cc6600,stroke-width:1px
+  </div>
+  <div class="caption">Figure 1 — Call flow: ① SIP setup → ② dispatch → ③–⑤ session creation → ⑥ RTP audio in → ⑦ forward to CCAI → ⑧ AI agent TTS streamed back to SBC via RtpSender</div>
+</div>
+
+<h3>Component Responsibilities</h3>
+
+<table>
+  <tr><th>Component</th><th>Responsibility</th></tr>
+  <tr><td><strong>SipServer</strong></td><td>Raw TCP/UDP SIP listener and response sender. Uses SIPSorcery only for message parsing — all I/O is manual so <code>Require: siprec</code> headers never trigger an auto-reply 420.</td></tr>
+  <tr><td><strong>ConnectorService</strong></td><td>IHostedService that wires SipServer callbacks, drives SDP negotiation, registers dialog state, and dispatches call lifecycle to CallSessionManager.</td></tr>
+  <tr><td><strong>CallSessionManager</strong></td><td>Creates and tracks one <code>CallSession</code> per call. Allocates one RTP port for the caller stream; all other SDP streams get port 0 / <code>a=inactive</code>. Coordinates session startup on ACK.</td></tr>
+  <tr><td><strong>CallSession</strong></td><td>Owns all per-call resources: RTP receivers, RTP sender (active), UniversalServiceClient. Runs background tasks (watchdog, silence injection, TTS output loop). Fires <code>RequestBye</code> / <code>RequestTransfer</code> events to ConnectorService.</td></tr>
+  <tr><td><strong>UniversalServiceClient</strong></td><td>WebSocket client for the CCAI Activity Protocol. Handles token acquisition, message serialisation, per-speaker stream tracking (sampleOffset), and automatic reconnect with exponential backoff.</td></tr>
+  <tr><td><strong>RtpReceiver</strong></td><td>UDP listener on one allocated port. Parses RFC 3550 RTP packets, decodes RFC 4733 DTMF, fires <code>PacketReceived</code> event per frame.</td></tr>
+  <tr><td><strong>RtpSender</strong></td><td>Sends RTP packets to the SBC. Shares the caller receiver's UDP socket for symmetric RTP so the SBC responds to the same port.</td></tr>
+  <tr><td><strong>RtpPortAllocator</strong></td><td>Thread-safe pool of even-numbered UDP ports (RFC 3550: RTP on even, RTCP on odd). Pre-populated at startup from the configured range.</td></tr>
+  <tr><td><strong>SdpHelper</strong></td><td>Parses plain SDP and multipart MIME bodies. Builds response SDP for initial INVITE and re-INVITE with RFC 3264 direction mapping.</td></tr>
+  <tr><td><strong>CallContextFormatter</strong></td><td>Custom console log formatter. Injects <code>SipCallId</code> and <code>CcaiSessionId</code> from the active <code>ILogger.BeginScope</code> between log level and category name on every line.</td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="configuration">3. Configuration</h2>
+
+<p>All settings live under the <code>Connector</code> section in <code>appsettings.json</code>
+and can be overridden via environment variables using the <code>Connector__FieldName</code> naming
+convention (double underscore for nested fields).</p>
+
+<h3>ConnectorOptions</h3>
+<table>
+  <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">SIP Signalling</td></tr>
+  <tr><td><code>SipTransport</code></td><td>string</td><td>"tcp"</td><td><code>tcp</code> or <code>udp</code></td></tr>
+  <tr><td><code>SipPort</code></td><td>int</td><td>5060</td><td>SIP listen port.</td></tr>
+  <tr><td><code>SipListenAddress</code></td><td>string</td><td>"0.0.0.0"</td><td>Bind address. Use the host NIC IP to restrict to one interface.</td></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">RTP Media</td></tr>
+  <tr><td><code>RtpAdvertisedAddress</code></td><td>string</td><td>""</td><td>IP placed in the SDP <code>c=</code> line. Empty = auto-detect primary non-loopback interface.</td></tr>
+  <tr><td><code>RtpPortRangeStart</code></td><td>int</td><td>20000</td><td>First RTP port (must be even).</td></tr>
+  <tr><td><code>RtpPortRangeEnd</code></td><td>int</td><td>30000</td><td>Last RTP port (inclusive).</td></tr>
+  <tr><td><code>RtpFirstPacketTimeoutMs</code></td><td>int</td><td>10000</td><td>Time to wait for the first RTP packet after ACK before tearing down the session.</td></tr>
+  <tr><td><code>RtpInactivityTimeoutMs</code></td><td>int</td><td>30000</td><td>Maximum gap between RTP packets before considering the stream dead.</td></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">CCAI Universal Connector</td></tr>
+  <tr><td><code>UniversalServiceBaseUrl</code></td><td>string</td><td>"wss://localhost:8443"</td><td>WebSocket base URL of the CCAI Universal Connector.</td></tr>
+  <tr><td><code>UniversalServicePath</code></td><td>string</td><td>"/connector/universal/api/v1/ws"</td><td>Path prefix. The connector appends <code>/{OrgId}/{ChannelId}/{SessionId}</code>.</td></tr>
+  <tr><td><code>AudioFormat</code></td><td>string</td><td>"pcmu"</td><td>Codec declared in <code>session.open</code>. One of: <code>pcmu</code>, <code>pcma</code>, <code>pcm16k</code>, <code>pcm24k</code>.</td></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">Active Mode</td></tr>
+  <tr><td><code>TransferTarget</code></td><td>string</td><td>""</td><td>Fallback SIP URI for REFER when <code>call.transfer</code> carries no <code>transferDestination</code>.</td></tr>
+  <tr><td><code>UuiEncoding</code></td><td>string</td><td>"hex"</td><td>Encoding for output variables in the <code>User-to-User</code> REFER header: <code>hex</code>, <code>base64</code>, or <code>ascii</code>.</td></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">Caller Stream</td></tr>
+  <tr><td><code>CallerStreamIndex</code></td><td>int</td><td>0</td><td>0-based SDP stream index carrying the caller's audio. Typically 0 (first m= line). All other streams are rejected with port 0 / <code>a=inactive</code>.</td></tr>
+  <tr><td colspan="4" style="background:#e8f4fd;font-weight:bold">CCAI Context</td></tr>
+  <tr><td><code>OrganizationId</code></td><td>string</td><td>""</td><td>Dynamics org GUID — placed in the WebSocket URL path.</td></tr>
+  <tr><td><code>ChannelId</code></td><td>string</td><td>""</td><td>CCAI channel ID — placed in the WebSocket URL path.</td></tr>
+  <tr><td><code>StaticContextVariables</code></td><td>Dict</td><td>{}</td><td>Key-value pairs merged into every <code>session.open</code> contextVariables payload.</td></tr>
+  <tr><td><code>SipHeaderContextMapping</code></td><td>Dict</td><td>{}</td><td>Maps SIP header names to contextVariable keys (e.g. <code>X-Correlation-Id → correlationId</code>).</td></tr>
+</table>
+
+<h3>EntraAuthOptions (nested under <code>Auth</code>)</h3>
+<table>
+  <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>Enabled</code></td><td>bool</td><td>true</td><td>Set to <code>false</code> to skip token acquisition (local development only).</td></tr>
+  <tr><td><code>TenantId</code></td><td>string</td><td>""</td><td>Entra tenant GUID.</td></tr>
+  <tr><td><code>ClientId</code></td><td>string</td><td>""</td><td>Service principal / app registration client ID.</td></tr>
+  <tr><td><code>ClientSecret</code></td><td>string</td><td>""</td><td>Client secret. Use either this or <code>CertificatePath</code>, not both.</td></tr>
+  <tr><td><code>CertificatePath</code></td><td>string</td><td>""</td><td>Path to a PFX file containing cert + private key. Preferred over client secret in production.</td></tr>
+  <tr><td><code>CertificateThumbprint</code></td><td>string</td><td>""</td><td>Thumbprint for loading from the Windows <code>CurrentUser\My</code> certificate store (local dev on Windows).</td></tr>
+  <tr><td><code>Scope</code></td><td>string</td><td>""</td><td>OAuth2 scope: <code>api://&lt;app-id&gt;/.default</code></td></tr>
+  <tr><td><code>LogFullToken</code></td><td>bool</td><td>false</td><td><strong>Removed.</strong> The bearer token is a replayable credential and is never logged; the connector logs only that a token was acquired. Decode the <code>Authorization</code> header from a network trace if you need to inspect claims on jwt.ms.</td></tr>
+</table>
+
+<div class="callout tip">
+  <strong>Tip:</strong> Use a PFX certificate in production (<code>CertificatePath</code>). Generate one with
+  <code>create-pfx.ps1</code> at the repo root, which combines a DER <code>.cer</code> and a PEM private key
+  into a single PFX file.
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="sip">4. SIP Protocol</h2>
+
+<h3>Handled Methods</h3>
+<table>
+  <tr><th>Method</th><th>Direction</th><th>Handler</th><th>Action</th></tr>
+  <tr><td><strong>INVITE</strong> (initial)</td><td>SBC → Connector</td><td><code>HandleInviteAsync</code></td><td>Parse SDP, allocate RTP ports, send 100 Trying + 200 OK with SDP answer.</td></tr>
+  <tr><td><strong>INVITE</strong> (re-INVITE)</td><td>SBC → Connector</td><td><code>HandleReInviteAsync</code></td><td>Hold/resume/endpoint change — negotiate new direction per RFC 3264, update RTP target.</td></tr>
+  <tr><td><strong>ACK</strong></td><td>SBC → Connector</td><td><code>HandleAck</code></td><td>Start RTP receivers and open CCAI WebSocket session.</td></tr>
+  <tr><td><strong>BYE</strong></td><td>SBC → Connector</td><td><code>HandleByeAsync</code></td><td>Send 200 OK, stop session, close CCAI WebSocket.</td></tr>
+  <tr><td><strong>CANCEL</strong></td><td>SBC → Connector</td><td><code>HandleCancelAsync</code></td><td>Abort pending INVITE before ACK; send 200 OK.</td></tr>
+  <tr><td><strong>OPTIONS</strong></td><td>SBC → Connector</td><td><code>HandleOptionsAsync</code></td><td>Keep-alive / heartbeat; send 200 OK.</td></tr>
+  <tr><td><strong>NOTIFY</strong></td><td>SBC → Connector</td><td><em>(inline)</em></td><td>REFER subscription status (RFC 3515); acknowledge and log transfer result.</td></tr>
+  <tr><td><strong>BYE</strong></td><td>Connector → SBC</td><td><code>SipServer.SendByeAsync</code></td><td>Terminate call when CCAI fires <code>call.end</code>.</td></tr>
+  <tr><td><strong>REFER</strong></td><td>Connector → SBC</td><td><code>SipServer.SendReferAsync</code></td><td>Transfer to target URI from <code>call.transfer</code>; UUI header carries encoded output variables.</td></tr>
+</table>
+
+<h3>SDP Negotiation</h3>
+<p>SDP is extracted from either a plain <code>application/sdp</code> body or a
+<code>multipart/mixed</code> SIPREC body (<code>SdpHelper.ExtractSdp</code>). For each media section:</p>
+<ul>
+  <li><strong>SDP answer</strong>: Allocated port → <code>a=sendrecv</code>; inactive → port 0 + <code>a=inactive</code>.</li>
+</ul>
+
+<h3>Dialog State</h3>
+<p>A <code>SipDialogState</code> record is kept after the 200 OK carrying:</p>
+<ul>
+  <li>CallId, LocalTag (our To-tag), RemoteTag (their From-tag)</li>
+  <li>RemoteContactUri (where to address BYE/REFER)</li>
+  <li>LocalAddress, RemoteAddress (SIP URIs, stripped of <code>?Header=Value</code> fragments)</li>
+</ul>
+<p>The TCP stream from the INVITE is reused for BYE/REFER; if dead, a fresh outbound connection is opened.</p>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="rtp">5. RTP &amp; Audio</h2>
+
+<h3>Port Allocation</h3>
+<p><code>RtpPortAllocator</code> pre-fills a <code>ConcurrentQueue</code> with even-numbered ports
+from <code>RtpPortRangeStart</code> to <code>RtpPortRangeEnd</code> at startup. Ports are
+allocated on INVITE and returned on session teardown.</p>
+<p>Only the caller stream (identified by <code>CallerStreamIndex</code>) receives an allocated port.
+All other SDP media sections get port 0 and <code>a=inactive</code> in the SDP answer — no pool
+slots are wasted on non-caller streams.</p>
+
+<h3>Audio Formats</h3>
+<table>
+  <tr><th>Format</th><th>Codec</th><th>Frame size</th><th>Rate</th><th>Content-Type</th><th>Silence byte</th></tr>
+  <tr><td><code>pcmu</code></td><td>G.711 µ-law</td><td>160 B</td><td>8 kHz</td><td><code>audio/x-mulaw;rate=8000</code></td><td><code>0x7F</code></td></tr>
+  <tr><td><code>pcma</code></td><td>G.711 A-law</td><td>160 B</td><td>8 kHz</td><td><code>audio/x-alaw;rate=8000</code></td><td><code>0xD5</code></td></tr>
+  <tr><td><code>pcm16k</code></td><td>PCM 16-bit LE mono</td><td>640 B</td><td>16 kHz</td><td><code>audio/L16;rate=16000;channels=1</code></td><td><code>0x00</code></td></tr>
+  <tr><td><code>pcm24k</code></td><td>PCM 16-bit LE mono</td><td>960 B</td><td>24 kHz</td><td><code>audio/L16;rate=24000;channels=1</code></td><td><code>0x00</code></td></tr>
+</table>
+
+<h3>DTMF Detection (RFC 4733)</h3>
+<ul>
+  <li>RTP payload type 101 = telephone-event.</li>
+  <li>Decoded by <code>RtpPacket.TryDecodeDtmfDigit</code>: fired only on the end-of-event flag to avoid duplicates.</li>
+  <li>Sent to CCAI as a <strong>dtmf</strong> event — never forwarded as audio (would corrupt the speech stream).</li>
+</ul>
+
+<h3>Symmetric RTP &amp; TTS Output</h3>
+<ul>
+  <li><code>RtpSender</code> shares the caller <code>RtpReceiver</code>'s UDP socket so both endpoints use the same local port. The SBC uses symmetric RTP and routes its response back to that port automatically.</li>
+  <li>A 20 ms <code>PeriodicTimer</code> loop (<code>AudioOutputLoopAsync</code>) dequeues one TTS frame per tick or sends a silence frame, guaranteeing exactly one 20 ms packet per slot with no bursts.</li>
+  <li>The TTS queue holds up to 250 frames (~5 s); oldest frames are dropped on overflow.</li>
+</ul>
+
+<h3>Inbound Silence Injection</h3>
+<p>A per-speaker <code>InboundSilenceLoopAsync</code> runs at 20 ms intervals. If no real RTP has
+arrived from a speaker for ≥ 1 second (e.g., call on hold), it injects one silence frame per tick
+to keep the CCAI audio-liveness watchdog (5 s timeout) satisfied. A debug log is emitted once when
+injection starts and once when real audio resumes, showing total frames and bytes injected.</p>
+
+<div class="callout">
+  <strong>Why 1 second?</strong> Normal RTP jitter can easily exceed 25–50 ms, making a tight threshold
+  unreliable. 1 second is comfortably above any realistic jitter while still well inside the server's
+  5-second liveness window.
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="protocol">6. CCAI WebSocket Protocol (Activity Protocol)</h2>
+
+<h3>Connection</h3>
+<pre>wss://&lt;UniversalServiceBaseUrl&gt;&lt;UniversalServicePath&gt;/&lt;OrgId&gt;/&lt;ChannelId&gt;/&lt;SessionId&gt;
+
+Headers:
+  Request-ID:     &lt;new UUID per attempt&gt;    — replay protection
+  Authorization:  Bearer &lt;Entra token&gt;      — omitted when Auth.Enabled=false</pre>
+
+<h3>Message Envelope</h3>
+<pre>{
+  "type":     "command" | "event",
+  "id":       "&lt;uuid&gt;",
+  "name":     "&lt;message-name&gt;",
+  "from":     { "id": "&lt;speaker-id&gt;", "role": "caller" | "agent" | "bot" },
+  "value":    { /* payload */ },
+  "entities": [{ "streamSequence": 0, "sampleOffset": 0 }]
+}</pre>
+
+<h3>Messages Sent by the Connector</h3>
+<table>
+  <tr><th>Name</th><th>type</th><th>When</th><th>Key payload fields</th></tr>
+  <tr>
+    <td><code>session.open</code></td><td>command</td>
+    <td>After WebSocket connect, before any audio (must arrive within 5 s of upgrade)</td>
+    <td><code>sessionType: "audio"</code>, <code>audioFormat</code>, <code>contextVariables</code> (ani, dnis, …)</td>
+  </tr>
+  <tr>
+    <td><code>media.chunk</code></td><td>event</td>
+    <td>Per RTP packet from each active speaker</td>
+    <td><code>contentType</code>, <code>content</code> (base64); <code>from.id</code> = stable UUID generated at call start; <code>from.role</code> = <code>"user"</code>; <code>entities[0]</code> carries <code>streamSequence</code> and <code>sampleOffset</code></td>
+  </tr>
+  <tr>
+    <td><code>dtmf</code></td><td>event</td>
+    <td>RFC 4733 telephone-event decoded</td>
+    <td><code>digit</code> (0–9, *, #); <code>from.id</code> identifies speaker</td>
+  </tr>
+  <tr>
+    <td><code>session.close</code></td><td>command</td>
+    <td>On SIP BYE or RTP timeout (not sent after server-initiated close)</td>
+    <td><code>reason</code>: "normal" | "error"</td>
+  </tr>
+</table>
+
+<h3>Messages Received from CCAI</h3>
+<table>
+  <tr><th>Name</th><th>Payload</th><th>Action taken</th></tr>
+  <tr><td><code>session.opened</code></td><td><code>sessionId, requestId</code></td><td>Unblocks audio sending. <code>StartAsync</code> waits up to 5 s for this before starting RTP receivers.</td></tr>
+  <tr><td><code>request.update</code></td><td><code>state</code>: "detected" | "processing"</td><td>Logged. No platform action required (server manages barge-in internally).</td></tr>
+  <tr><td><code>call.transfer</code></td><td><code>contextVariables</code> (flat map; may include <code>transferDestination</code>)</td><td>Fire <code>RequestTransfer</code> → SIP REFER to SBC with UUI header. Server closes WebSocket immediately.</td></tr>
+  <tr><td><code>call.end</code></td><td><code>contextVariables</code> (flat map)</td><td>Fire <code>RequestBye</code> → SIP BYE to SBC. Server closes WebSocket immediately.</td></tr>
+  <tr><td><code>dialog.failed</code></td><td><code>reason, message</code></td><td>Logged. Server closes WebSocket.</td></tr>
+  <tr><td><code>error</code></td><td><code>code</code> (4000/4001/4002/5000/5001), <code>message</code></td><td>Logged at Error level.</td></tr>
+  <tr><td><code>speech.transcript</code></td><td><code>origin</code> (<code>"user"</code> = caller STT / <code>"agent"</code> = AI agent response), <code>text</code></td><td>Logged at Info level.</td></tr>
+  <tr><td><code>media.chunk</code></td><td><code>contentType, content</code> (base64, 200 ms batch)</td><td>Decoded and enqueued into TTS queue for playback via RTP.</td></tr>
+  <tr><td><code>session.closed</code></td><td>(empty)</td><td>Session is server-terminated — no reconnect attempted.</td></tr>
+</table>
+
+<h3>Speaker Identity</h3>
+<p>Every <code>media.chunk</code> and <code>dtmf</code> message carries a <code>from</code> field.
+The caller's speaker ID is a <strong>stable UUID</strong> generated once at call start and reused
+for every frame in the session, including across reconnects:</p>
+<ul>
+  <li>Outbound (caller audio / DTMF): <code>from.id</code> = stable UUID, <code>from.role</code> = <code>"user"</code></li>
+  <li>Inbound (AI agent TTS): <code>from.role</code> = <code>"bot"</code>, <code>from.id</code> = server-generated opaque string — do not parse or depend on its format</li>
+</ul>
+
+<h3>Audio Stream Properties</h3>
+<ul>
+  <li><strong>streamSequence</strong>: per-connection counter starting at 0, reset on reconnect.</li>
+  <li><strong>sampleOffset</strong>: cumulative samples since <code>session.open</code>, per speaker. <em>Never reset on reconnect</em> — the gap encodes disconnect duration explicitly.</li>
+</ul>
+
+<h3>Reconnect</h3>
+<p>On unexpected WebSocket disconnect (not triggered by <code>call.transfer</code>, <code>call.end</code>,
+<code>dialog.failed</code>, or <code>session.closed</code>), the connector retries with the
+<strong>same sessionId</strong> and a <strong>new Request-ID</strong>:</p>
+<table>
+  <tr><th>Attempt</th><th>Delay</th></tr>
+  <tr><td>1</td><td>100 ms</td></tr>
+  <tr><td>2</td><td>500 ms</td></tr>
+  <tr><td>3</td><td>2 000 ms</td></tr>
+</table>
+<p><code>streamSequence</code> resets to 0; <code>sampleOffset</code> continues from where it left off.</p>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="auth">7. Authentication</h2>
+
+<p>The connector uses <strong>OAuth 2.0 Client Credentials</strong> (MSAL.NET
+<code>AcquireTokenForClient</code>) to obtain an Entra Bearer token for each WebSocket upgrade.
+The token is validated server-side against a per-org registration provisioned by Microsoft.</p>
+
+<h3>Credential Options (mutually exclusive)</h3>
+<table>
+  <tr><th>Method</th><th>Config field</th><th>Notes</th></tr>
+  <tr><td>Client secret</td><td><code>Auth__ClientSecret</code></td><td>Simplest for dev/test. Rotate regularly in production.</td></tr>
+  <tr><td>PFX certificate</td><td><code>Auth__CertificatePath</code></td><td>Recommended for production (Linux containers). Mount PFX via Docker volume.</td></tr>
+  <tr><td>Windows cert store</td><td><code>Auth__CertificateThumbprint</code></td><td>For Windows local development only. Loads from <code>CurrentUser\My</code> by thumbprint.</td></tr>
+</table>
+
+<h3>Vendor Registration</h3>
+<p>The CCAI Universal Connector validates the token against a per-org registration provisioned by Microsoft.
+Three fields must match the token claims exactly:</p>
+<table>
+  <tr><th>Registration field</th><th>Token claim</th><th>Value to provide</th></tr>
+  <tr><td><code>TenantId</code></td><td><code>tid</code></td><td>Entra tenant ID of the connector's app registration</td></tr>
+  <tr><td><code>AppId</code></td><td><code>aud</code></td><td>Full audience URI: <code>api://&lt;app-id&gt;</code> (include <code>api://</code> prefix)</td></tr>
+  <tr><td><code>ObjectId</code></td><td><code>oid</code></td><td>Enterprise Application Object ID (not App Registration Object ID — they differ)</td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="callflow-active">10. Call Flow</h2>
+
+<div class="diagram-container">
+  <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant SBC as AudioCodes SBC
+    participant Conn as Connector
+    participant CCAI as CCAI Universal Connector
+
+    SBC->>Conn: INVITE (SDP)
+    Conn-->>SBC: 100 Trying
+    Note over Conn: Parse SDP, get caller RTP target<br/>Allocate RTP port
+    Conn-->>SBC: 200 OK (SDP a=sendrecv)
+    SBC->>Conn: ACK
+
+    Note over Conn: Start RTP receiver + sender<br/>Connect WebSocket
+    Conn->>CCAI: session.open {sessionType: "audio", audioFormat, contextVariables}
+    CCAI-->>Conn: session.opened
+
+    Note over Conn: Start TTS output loop (20ms)<br/>Start silence injection loops
+
+    loop Caller speaks
+        SBC->>Conn: RTP (caller audio)
+        Conn->>CCAI: media.chunk (caller)
+        CCAI-->>Conn: request.update {state: "detected"}
+        CCAI-->>Conn: request.update {state: "processing"}
+        CCAI-->>Conn: speech.transcript
+    end
+
+    loop AI agent responds with TTS
+        CCAI-->>Conn: media.chunk (AI agent TTS)
+        Note over Conn: Enqueue TTS frame
+        Conn->>SBC: RTP (TTS audio)
+    end
+
+    CCAI-->>Conn: call.transfer {contextVariables}
+    Note over Conn: Resolve transfer target<br/>Encode output variables
+    Conn->>SBC: REFER (Refer-To + User-to-User)
+    SBC-->>Conn: 202 Accepted
+    SBC->>Conn: NOTIFY (transfer status)
+    Conn-->>SBC: 200 OK
+
+    Note over CCAI: Server closes WebSocket (1000) immediately after call.transfer<br/>Connector does NOT send session.close
+  </div>
+  <div class="caption">Figure 3 — Active mode call flow with AI agent TTS and call transfer</div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="reinvite">11. Re-INVITE (Hold / Resume / Endpoint Change)</h2>
+
+<p>A re-INVITE arrives with the same Call-ID as an established session.
+<code>HandleInviteAsync</code> detects this via <code>CallSessionManager.HasSession(callId)</code>
+and routes to <code>HandleReInviteAsync</code>.</p>
+
+<h3>RFC 3264 Direction Mapping</h3>
+<table>
+  <tr><th>Offered direction</th><th>Active answer</th><th>Interpretation</th></tr>
+  <tr><td><code>sendrecv</code> (or absent)</td><td><code>sendrecv</code></td><td>Normal bidirectional — resume from hold</td></tr>
+  <tr><td><code>sendonly</code></td><td><code>recvonly</code></td><td>SBC sends to us; we receive (SBC muting itself)</td></tr>
+  <tr><td><code>recvonly</code></td><td><code>sendonly</code></td><td>SBC wants to receive; we send (active TTS only)</td></tr>
+  <tr><td><code>inactive</code></td><td><code>inactive</code></td><td>Full hold — no media in either direction</td></tr>
+  <tr><td>port 0</td><td><code>inactive</code></td><td>Stream explicitly disabled</td></tr>
+</table>
+
+<p>If the caller's RTP endpoint (c= / port) changes in the re-INVITE,
+<code>CallSession.OnReInvite</code> calls <code>RtpSender.UpdateTarget</code> so TTS audio
+follows the new address immediately.</p>
+
+<p>The ACK that follows a re-INVITE is handled by <code>HandleAck</code>, which finds no
+<code>_pendingSdp</code> entry for the re-INVITE and returns cleanly (logged at Debug level).</p>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="logging">12. Logging &amp; MDC</h2>
+
+<h3>Log Format</h3>
+<p>The custom <code>CallContextFormatter</code> emits a single-line format with
+scope properties placed between the log level and the category name:</p>
+
+<pre>2026-05-25 20:06:17.771 info: SipCallId=a73fcc1d CcaiSessionId=52e30b66 AudioCodes3pConnector.CallSession[0] [CCAI → Me] event media.chunk
+2026-05-25 20:06:17.971 dbug: SipCallId=a73fcc1d AudioCodes3pConnector.ConnectorService[0] [SBC → Me] INVITE CallId=a73fcc1d...</pre>
+
+<h3>MDC Scope Propagation</h3>
+
+<table>
+  <tr><th>Component</th><th>Scope opened</th><th>Properties</th><th>How it propagates</th></tr>
+  <tr>
+    <td><code>SipServer.ProcessMessageAsync</code></td>
+    <td>Per SIP message</td>
+    <td><code>SipCallId</code></td>
+    <td><code>using var</code> scope; flows into awaited callbacks (<code>OnInvite</code>, <code>OnBye</code>, etc.)</td>
+  </tr>
+  <tr>
+    <td><code>ConnectorService</code> handlers</td>
+    <td>Per SIP handler call</td>
+    <td><code>SipCallId</code></td>
+    <td><code>using var</code> scope; <code>Task.Run</code> captures ExecutionContext (including scope) at call time</td>
+  </tr>
+  <tr>
+    <td><code>CallSession.StartAsync</code></td>
+    <td>Persistent for call lifetime</td>
+    <td><code>SipCallId</code> + <code>CcaiSessionId</code></td>
+    <td>Stored in <code>_logScope</code> field; all background tasks (<code>Task.Run</code>) capture it at launch time</td>
+  </tr>
+</table>
+
+<div class="callout">
+  <strong>How ExecutionContext propagation works:</strong> <code>Task.Run</code> captures a copy of the
+  current <code>ExecutionContext</code>, which includes all <code>AsyncLocal</code> values (ILogger scopes).
+  This means all background tasks started within <code>StartAsync</code> — silence loops, watchdog,
+  audio output loop, CCAI receive loop — automatically inherit both <code>SipCallId</code> and
+  <code>CcaiSessionId</code> without any additional wiring.
+</div>
+
+<h3>Log Direction Notation</h3>
+<table>
+  <tr><th>Prefix</th><th>Meaning</th></tr>
+  <tr><td><code>[SBC → Me]</code></td><td>Incoming SIP message from the AudioCodes SBC</td></tr>
+  <tr><td><code>[SBC ← Me]</code></td><td>Outgoing SIP message to the AudioCodes SBC</td></tr>
+  <tr><td><code>[CCAI → Me]</code></td><td>Incoming Activity Protocol message from CCAI</td></tr>
+  <tr><td><code>[CCAI ← Me]</code></td><td>Outgoing Activity Protocol message to CCAI</td></tr>
+</table>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="deployment">13. Docker Deployment</h2>
+
+<p>The connector runs as a single container. <code>network_mode: "host"</code> ensures RTP packets arrive directly without NAT translation.</p>
+
+<h3>Port Usage</h3>
+<table>
+  <tr><th>Protocol</th><th>Port</th><th>Configurable via</th></tr>
+  <tr><td>SIP (TCP or UDP)</td><td>5060</td><td><code>Connector__SipPort</code></td></tr>
+  <tr><td>RTP (UDP, per call)</td><td>20000–30000</td><td><code>Connector__RtpPortRangeStart</code> / <code>RtpPortRangeEnd</code></td></tr>
+</table>
+
+<h3>Certificate Mounting</h3>
+<pre>volumes:
+  - ./connector-cert.pfx:/certs/connector-cert.pfx:ro</pre>
+<p>The PFX is generated with <code>create-pfx.ps1</code> from a DER <code>.cer</code> public certificate
+and a PEM private key. Copy it to the host working directory before running <code>docker compose up</code>.</p>
+
+<h3>Build &amp; Run</h3>
+<pre># Build the image (active container has build: context)
+docker compose build
+
+# Start both containers
+docker compose up -d
+
+# View live logs
+docker logs -f audiocodes-3p-connector</pre>
+
+<!-- ═══════════════════════════════════════════════════════ -->
+<h2 id="files">14. File Reference</h2>
+
+<table>
+  <tr><th>File</th><th>Purpose</th></tr>
+  <tr><td><code>Program.cs</code></td><td>Host bootstrap, DI registration, custom log formatter wiring</td></tr>
+  <tr><td><code>ConnectorOptions.cs</code></td><td>Full configuration schema</td></tr>
+  <tr><td><code>ConnectorService.cs</code></td><td>IHostedService; SIP handler dispatch; SDP negotiation; dialog state; BYE/REFER sending</td></tr>
+  <tr><td><code>CallSessionManager.cs</code></td><td>Session factory; port allocation; session lifecycle coordination</td></tr>
+  <tr><td><code>CallSession.cs</code></td><td>Per-call resource owner; RTP forwarding; silence injection; TTS output; reconnect-safe scope</td></tr>
+  <tr><td><code>Sip/SipServer.cs</code></td><td>Raw TCP/UDP SIP listener; SIPSorcery parsing only; manual I/O</td></tr>
+  <tr><td><code>Sip/SdpHelper.cs</code></td><td>SDP parse, multipart MIME extract, initial + re-INVITE response SDP building</td></tr>
+  <tr><td><code>Sip/SipDialogState.cs</code></td><td>Dialog state record for BYE/REFER addressing</td></tr>
+  <tr><td><code>Universal/UniversalServiceClient.cs</code></td><td>WebSocket client; Activity Protocol; Entra auth; reconnect; sampleOffset tracking</td></tr>
+  <tr><td><code>Universal/ActivityProtocol.cs</code></td><td>Message envelopes, speaker ID constants, audio format enum, value models</td></tr>
+  <tr><td><code>Rtp/RtpReceiver.cs</code></td><td>UDP listener; RFC 3550 parse; RFC 4733 DTMF decode; PacketReceived event</td></tr>
+  <tr><td><code>Rtp/RtpSender.cs</code></td><td>RTP packet builder; shared socket; UpdateTarget for re-INVITE endpoint changes</td></tr>
+  <tr><td><code>Rtp/RtpPortAllocator.cs</code></td><td>Thread-safe even-port pool</td></tr>
+  <tr><td><code>Rtp/RtpPacket.cs</code></td><td>RFC 3550 header parser; RFC 4733 DTMF decoder</td></tr>
+  <tr><td><code>CallContextFormatter.cs</code></td><td>Custom console formatter with MDC scope injection and key deduplication</td></tr>
+  <tr><td><code>appsettings.json</code></td><td>Default configuration with placeholder values</td></tr>
+  <tr><td><code>docker-compose.yml</code></td><td>Service definition with YAML anchors</td></tr>
+  <tr><td><code>create-pfx.ps1</code></td><td>PowerShell 7 script to combine DER cert + PEM key into a deployable PFX</td></tr>
+  <tr><td><code>test-sip-invite.ps1</code></td><td>PowerShell test script — sends a minimal INVITE/ACK/BYE to trigger a local test session</td></tr>
+</table>
+
+<hr />
+<p style="font-size:13px;color:#666;">AudioCodes 3P Connector · Implementation Guide · Produced 2026-05-25</p>
+
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: 'default',
+    securityLevel: 'loose',
+    flowchart: { useMaxWidth: true, curve: 'basis', htmlLabels: true },
+    sequence:  { useMaxWidth: true, wrap: true, width: 200 }
+  });
+</script>
+</body>
+</html>

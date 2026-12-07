@@ -1,0 +1,10 @@
+*.tar
+*.pptx
+*.pfx
+*.pem
+*.key
+src/AudioCodes3pConnector/bin/*
+src/AudioCodes3pConnector/obj/*
+.claude/settings.local.json
+note.txt
+docker-compose.local.yml
