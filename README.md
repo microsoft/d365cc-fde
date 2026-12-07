@@ -159,6 +159,30 @@ Stop hunting through conversation lists. Search any voice interaction by agent, 
 
 </td>
 </tr>
+<tr>
+<td width="120" align="center">
+<br />
+<img src="./assets/d365cc-logo.png" width="60" alt="Screen-Lock Presence Guard" />
+<br /><br />
+</td>
+<td>
+
+### [Screen-Lock Presence Guard](./tools/screenlock-presence-guard/)
+
+**Auto-transition agent presence to Away on OS screen lock and restore on unlock**
+
+Eliminate wasted 20–30s ring cycles when representatives lock their workstation (`Win+L`) without manually switching to Away—purely in the browser with zero desktop installers.
+
+[![Version](https://img.shields.io/badge/version-1.0.0-blue)](#)
+[![Platform](https://img.shields.io/badge/Power%20Platform-PCF%20%2B%20Web%20Resource-742774)](#)
+[![Edge](https://img.shields.io/badge/Edge-145%2B-0078D7?logo=microsoftedge&logoColor=white)](#)
+
+**Features:** `Win+L` IdleDetector · Active voice call guard · Manual break preservation · 10s headset grace toast · Intune policy pack
+
+[**Deploy Now →**](./tools/screenlock-presence-guard/#installation)
+
+</td>
+</tr>
 </table>
 
 <details>
