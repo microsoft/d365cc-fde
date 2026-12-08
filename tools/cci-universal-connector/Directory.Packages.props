@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- audiocodes-3p-connector is a standalone developer tool that ships separately from the
+         connectors service. Opt out of the connectors-root Central Package Management so the tool
+         keeps its own inline PackageReference versions (mirrors universal-connector-sdk). -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>
